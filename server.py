@@ -1,24 +1,72 @@
 from flask import Flask, request, jsonify
 import uuid
+import threading
+import subprocess
+import os
 
 app = Flask(__name__)
 
-# memória simples (depois pode virar banco tipo Supabase)
-JOBS = {}
+# memória simples (sem Redis)
+jobs = {}
 
-# criar job
+# -------------------------
+# WORKER FFmpeg
+# -------------------------
+def process_job(job_id, image_url, audio_url):
+    try:
+        jobs[job_id]["status"] = "processing"
+
+        output_path = f"/tmp/{job_id}.mp4"
+
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-loop", "1",
+            "-i", image_url,
+            "-i", audio_url,
+            "-c:v", "libx264",
+            "-tune", "stillimage",
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-pix_fmt", "yuv420p",
+            "-shortest",
+            "-r", "30",
+            "-s", "1080x1920",
+            output_path
+        ]
+
+        subprocess.run(cmd, check=True)
+
+        jobs[job_id]["status"] = "done"
+        jobs[job_id]["video"] = output_path
+
+    except Exception as e:
+        jobs[job_id]["status"] = "error"
+        jobs[job_id]["error"] = str(e)
+
+
+# -------------------------
+# CREATE JOB
+# -------------------------
 @app.route("/render", methods=["POST"])
-def create_job():
+def render():
     data = request.json
 
     job_id = str(uuid.uuid4())
 
-    JOBS[job_id] = {
+    jobs[job_id] = {
         "status": "queued",
-        "image": data.get("image"),
+        "video": None,
+        "error": None,
         "audio": data.get("audio"),
-        "video": None
+        "image": data.get("image")
     }
+
+    thread = threading.Thread(
+        target=process_job,
+        args=(job_id, data["image"], data["audio"])
+    )
+    thread.start()
 
     return jsonify({
         "job_id": job_id,
@@ -26,10 +74,12 @@ def create_job():
     })
 
 
-# consultar status
+# -------------------------
+# STATUS
+# -------------------------
 @app.route("/status/<job_id>", methods=["GET"])
-def get_status(job_id):
-    job = JOBS.get(job_id)
+def status(job_id):
+    job = jobs.get(job_id)
 
     if not job:
         return jsonify({"error": "not found"}), 404
@@ -37,24 +87,13 @@ def get_status(job_id):
     return jsonify(job)
 
 
-# endpoint auxiliar (worker usa depois)
-@app.route("/update/<job_id>", methods=["POST"])
-def update_job(job_id):
-    data = request.json
-
-    if job_id in JOBS:
-        JOBS[job_id].update(data)
-        return jsonify({"ok": True})
-
-    return jsonify({"error": "not found"}), 404
-
-
-# health check (Render gosta disso)
+# -------------------------
+# HEALTH CHECK
+# -------------------------
 @app.route("/", methods=["GET"])
 def home():
-    return "API OK"
+    return "FFmpeg API OK"
 
 
 if __name__ == "__main__":
-    import os
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
+    app.run(host="0.0.0.0", port=10000)
