@@ -3,37 +3,42 @@ import uuid
 
 app = Flask(__name__)
 
-jobs = {}
-
-@app.route("/")
-def home():
-    return "videoapi ok"
-
+JOBS = []
 
 @app.route("/render", methods=["POST"])
 def render():
     data = request.json
 
-    job_id = str(uuid.uuid4())
-
-    jobs[job_id] = {
-        "status": "queued",
+    job = {
+        "job_id": str(uuid.uuid4()),
         "image": data["image"],
         "audio": data["audio"],
+        "status": "queued",
         "video": None
     }
 
-    return jsonify({
-        "job_id": job_id,
-        "status": "queued"
-    })
+    JOBS.append(job)
 
+    return jsonify(job)
 
-@app.route("/status/<job_id>")
-def status(job_id):
-    return jsonify(jobs.get(job_id, {"error": "not found"}))
+@app.route("/job/queued", methods=["GET"])
+def get_job():
+    for job in JOBS:
+        if job["status"] == "queued":
+            return jsonify(job)
 
+    return jsonify(None)
 
-# 🔥 ISSO É O MAIS IMPORTANTE
+@app.route("/job/done", methods=["POST"])
+def done():
+    data = request.json
+
+    for job in JOBS:
+        if job["job_id"] == data["job_id"]:
+            job["status"] = "done"
+            job["video"] = data["video"]
+
+    return jsonify({"ok": True})
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=10000)
