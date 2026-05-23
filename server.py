@@ -5,6 +5,11 @@ app = Flask(__name__)
 
 jobs = {}
 
+@app.route("/")
+def home():
+    return "videoapi ok"
+
+
 @app.route("/render", methods=["POST"])
 def render():
     data = request.json
@@ -29,6 +34,6 @@ def status(job_id):
     return jsonify(jobs.get(job_id, {"error": "not found"}))
 
 
-@app.route("/")
-def home():
-    return "videoapi ok"
+# 🔥 ISSO É O MAIS IMPORTANTE
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=10000)
